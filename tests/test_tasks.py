@@ -8,6 +8,7 @@ from aiormq.exceptions import DeliveryError
 from fastapi import FastAPI
 from httpx import AsyncClient
 from pamqp.commands import Basic
+from structlog.testing import capture_logs
 
 from resume_classifier.db import save_result
 from resume_classifier.schemas import TaskMessage
@@ -40,7 +41,11 @@ async def test_create_task_stores_pending_task_and_publishes_it(
     message = publish.await_args.args[0]
     assert message.id == UUID(body["id"])
     assert message.text == "Python FastAPI"
-    assert publish.await_args.kwargs == {"queue": "tasks", "persist": True}
+    assert publish.await_args.kwargs == {
+        "queue": "tasks",
+        "persist": True,
+        "correlation_id": body["id"],
+    }
     async with pool.acquire() as connection:
         status = await connection.fetchval("SELECT status FROM tasks WHERE id = $1", message.id)
     assert status == "PENDING"
@@ -53,12 +58,16 @@ async def test_full_queue_returns_503_and_leaves_no_pending_task(
 ) -> None:
     publish.side_effect = DeliveryError(None, Basic.Nack(delivery_tag=1))
 
-    response = await client.post("/api/v1/tasks", json={"text": "Python FastAPI"})
+    with capture_logs() as logs:
+        response = await client.post("/api/v1/tasks", json={"text": "Python FastAPI"})
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Task queue is full"}
     assert response.headers["Retry-After"] == "13"
     assert await count_tasks(pool) == 0
+    [rejection] = [entry for entry in logs if entry["event"] == "task_rejected_queue_full"]
+    assert rejection["log_level"] == "warning"
+    assert rejection["retry_after"] == 13
 
 
 @pytest.mark.usefixtures("publish")

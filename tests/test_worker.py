@@ -8,6 +8,7 @@ from uuid import uuid4
 import asyncpg
 import pytest
 from faststream.rabbit import RabbitMessage, TestRabbitBroker
+from structlog.typing import EventDict
 
 from resume_classifier import worker
 from resume_classifier.model import LoadedModel
@@ -61,6 +62,7 @@ async def test_worker_writes_result_once_when_message_is_redelivered(
 async def test_worker_requeues_task_when_result_cannot_be_saved(
     broker: TestRabbitBroker,
     reject: AsyncMock,
+    captured_logs: list[EventDict],
 ) -> None:
     failing_pool = Mock()
     failing_pool.acquire.side_effect = OSError("database is down")
@@ -69,16 +71,22 @@ async def test_worker_requeues_task_when_result_cannot_be_saved(
     await broker.publish(new_task(), queue="tasks")
 
     reject.assert_awaited_once_with(requeue=True)
+    [failed] = [entry for entry in captured_logs if entry["event"] == "task_failed"]
+    assert failed["log_level"] == "error"
+    assert failed["attempt"] == 1
 
 
 async def test_worker_rejects_invalid_message_without_requeue(
     broker: TestRabbitBroker,
     reject: AsyncMock,
+    captured_logs: list[EventDict],
 ) -> None:
     with pytest.raises(Exception, match="validation error"):
         await broker.publish({"id": "not-a-uuid"}, queue="tasks")
 
     reject.assert_awaited_once_with()
+    [dead] = [entry for entry in captured_logs if entry["event"] == "task_dead_lettered"]
+    assert dead["reason"] == "invalid_message"
 
 
 async def test_inference_runs_in_thread_pool_without_blocking_event_loop(
@@ -102,3 +110,38 @@ async def test_inference_runs_in_thread_pool_without_blocking_event_loop(
 
     assert time.perf_counter() - started < 0.6
     assert max(lags) < 0.1
+
+
+async def test_every_handler_record_carries_task_id_and_attempt(
+    broker: TestRabbitBroker,
+    captured_logs: list[EventDict],
+) -> None:
+    task = new_task()
+
+    await broker.publish(
+        task, queue="tasks", correlation_id=str(task.id), headers={"x-delivery-count": 2}
+    )
+
+    [processed] = [entry for entry in captured_logs if entry["event"] == "task_processed"]
+    assert processed["task_id"] == str(task.id)
+    assert processed["attempt"] == 3
+    assert processed["category"] == "backend"
+
+
+async def test_last_failed_attempt_is_reported_as_dead_letter(
+    broker: TestRabbitBroker,
+    reject: AsyncMock,
+    captured_logs: list[EventDict],
+) -> None:
+    failing_pool = Mock()
+    failing_pool.acquire.side_effect = OSError("database is down")
+    broker.context.set_global("pool", failing_pool)
+
+    await broker.publish(
+        new_task(), queue="tasks", headers={"x-delivery-count": worker.settings.delivery_limit}
+    )
+
+    [dead] = [entry for entry in captured_logs if entry["event"] == "task_dead_lettered"]
+    assert dead["log_level"] == "error"
+    assert dead["reason"] == "delivery_limit"
+    reject.assert_awaited_once_with(requeue=True)

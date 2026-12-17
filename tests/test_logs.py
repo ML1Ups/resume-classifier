@@ -26,6 +26,7 @@ async def test_request_is_logged(client: AsyncClient) -> None:
         await client.get("/healthz")
 
     [entry] = [log for log in logs if log["event"] == "request_finished"]
+    assert entry["log_level"] == "debug"
     assert entry["method"] == "GET"
     assert entry["path"] == "/healthz"
     assert entry["status_code"] == 200
@@ -68,3 +69,11 @@ def test_console_logs_are_human_readable(capsys: pytest.CaptureFixture[str]) -> 
     structlog.get_logger("test").info("console_event")
 
     assert "console_event" in capsys.readouterr().out
+
+
+async def test_regular_request_is_logged_at_info(client: AsyncClient) -> None:
+    with capture_logs() as logs:
+        await client.get("/api/v1/version")
+
+    [entry] = [log for log in logs if log["event"] == "request_finished"]
+    assert entry["log_level"] == "info"

@@ -10,6 +10,8 @@ from starlette.responses import Response
 
 logger = structlog.get_logger(__name__)
 
+HEALTH_PATHS = frozenset({"/healthz", "/api/v1/health"})
+
 
 def configure_logging(level: str, json_logs: bool) -> None:
     shared_processors: list[structlog.typing.Processor] = [
@@ -48,7 +50,8 @@ async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> 
     started = time.perf_counter()
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
-    logger.info(
+    log = logger.debug if request.url.path in HEALTH_PATHS else logger.info
+    log(
         "request_finished",
         method=request.method,
         path=request.url.path,

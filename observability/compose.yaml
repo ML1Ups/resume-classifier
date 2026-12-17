@@ -1,0 +1,64 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  vector:
+    image: timberio/vector:0.64.0-alpine
+    profiles: [logs, observability]
+    command: ["--config", "/etc/vector/vector.yaml"]
+    environment:
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-dev}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./vector/vector.yaml:/etc/vector/vector.yaml:ro
+    depends_on:
+      loki:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    logging: *default-logging
+
+  loki:
+    build:
+      context: .
+      dockerfile: healthcheck.Dockerfile
+      args:
+        IMAGE: grafana/loki:3.6.23
+    image: resume-classifier-loki:local
+    profiles: [logs, observability]
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    environment:
+      GOMEMLIMIT: 200MiB
+    volumes:
+      - ./loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3100/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging: *default-logging
+
+
+
+volumes:
+  loki-data:
+
+networks:
+  backend:
