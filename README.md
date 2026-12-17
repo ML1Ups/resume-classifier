@@ -1,4 +1,4 @@
-# feature/multiarch — образ под amd64 и arm64
+# infra/multiarch — образ под amd64 и arm64
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #4](../../pull/4),
 релиз `v0.1.1`.
