@@ -1,4 +1,4 @@
-# feature/dataset-versions — версии датасета
+# data/versions — версии датасета
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #23](../../pull/23).
 Первая из трёх веток с доработками ДЗ 3 после защиты.
