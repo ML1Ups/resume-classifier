@@ -1,4 +1,4 @@
-# feature/ml-training — эксперименты и реестр моделей
+# model/training — эксперименты и реестр моделей
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #19](../../pull/19).
 Третья из четырёх веток с MLflow.
@@ -78,4 +78,4 @@ docker compose run --rm train python -m resume_classifier.ml.registry
 `TRAIN_DATA_PATH`.
 
 Модель из реестра начинает отвечать на запросы в следующей ветке,
-[`feature/process`](../../tree/feature/process).
+[`model/serving`](../../tree/model/serving).
