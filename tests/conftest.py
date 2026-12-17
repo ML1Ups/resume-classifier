@@ -116,3 +116,11 @@ def demo_versions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_loggi
     monkeypatch.setattr("sys.argv", ["build", "--source", str(DEMO), "--output", str(output)])
     runpy.run_path(str(ROOT / "scripts/build_evaluation_datasets.py"), run_name="__main__")
     return output
+
+
+@pytest.fixture
+def captured_logs() -> Iterator[list[structlog.typing.EventDict]]:
+    capture = structlog.testing.LogCapture()
+    structlog.configure(processors=[structlog.contextvars.merge_contextvars, capture])
+    yield capture.entries
+    structlog.reset_defaults()

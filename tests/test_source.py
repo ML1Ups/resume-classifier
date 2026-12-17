@@ -36,6 +36,7 @@ async def test_source_waits_with_growing_delay_until_broker_accepts(sleeps: list
     assert rejected == 7
     assert broker.publish.await_count == 8
     assert sleeps == [0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 2.0]
+    assert broker.publish.await_args.kwargs["correlation_id"] == str(task.id)
 
 
 @pytest.mark.usefixtures("restore_logging")
