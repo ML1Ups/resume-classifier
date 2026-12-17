@@ -8,6 +8,8 @@ from uuid import uuid4
 import asyncpg
 import pytest
 from faststream.rabbit import RabbitMessage, TestRabbitBroker
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 from structlog.typing import EventDict
 
 from resume_classifier import worker
@@ -128,8 +130,25 @@ async def test_every_handler_record_carries_task_id_and_attempt(
     assert processed["category"] == "backend"
 
 
+async def test_inference_and_database_spans_are_children_of_process_span(
+    broker: TestRabbitBroker,
+    spans: InMemorySpanExporter,
+) -> None:
+    await broker.publish(new_task(), queue="tasks")
+
+    by_name = {span.name: span for span in spans.get_finished_spans()}
+    process = by_name["default.tasks process"]
+    inference = by_name["inference"]
+    assert inference.parent.span_id == process.context.span_id
+    assert by_name["save_result"].parent.span_id == process.context.span_id
+    assert inference.context.trace_id == process.context.trace_id
+    assert inference.attributes["model.alias"] == "champion"
+    assert inference.attributes["model.version"] == "1"
+
+
 async def test_last_failed_attempt_is_reported_as_dead_letter(
     broker: TestRabbitBroker,
+    spans: InMemorySpanExporter,
     reject: AsyncMock,
     captured_logs: list[EventDict],
 ) -> None:
@@ -144,4 +163,7 @@ async def test_last_failed_attempt_is_reported_as_dead_letter(
     [dead] = [entry for entry in captured_logs if entry["event"] == "task_dead_lettered"]
     assert dead["log_level"] == "error"
     assert dead["reason"] == "delivery_limit"
+    [process] = [span for span in spans.get_finished_spans() if span.name.endswith("process")]
+    assert process.status.status_code is StatusCode.ERROR
+    assert "dead_lettered" in [event.name for event in process.events]
     reject.assert_awaited_once_with(requeue=True)

@@ -11,6 +11,10 @@ import structlog
 from fastapi import FastAPI
 from faststream.rabbit import TestRabbitBroker
 from httpx import ASGITransport, AsyncClient
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sklearn.dummy import DummyClassifier
 
 from resume_classifier import main
@@ -116,6 +120,21 @@ def demo_versions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_loggi
     monkeypatch.setattr("sys.argv", ["build", "--source", str(DEMO), "--output", str(output)])
     runpy.run_path(str(ROOT / "scripts/build_evaluation_datasets.py"), run_name="__main__")
     return output
+
+
+@pytest.fixture(scope="session")
+def span_exporter() -> InMemorySpanExporter:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+    return exporter
+
+
+@pytest.fixture
+def spans(span_exporter: InMemorySpanExporter) -> InMemorySpanExporter:
+    span_exporter.clear()
+    return span_exporter
 
 
 @pytest.fixture

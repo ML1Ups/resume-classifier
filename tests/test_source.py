@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from aiormq.exceptions import DeliveryError
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pamqp.commands import Basic
 
 from resume_classifier import source
@@ -25,7 +26,10 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return delays
 
 
-async def test_source_waits_with_growing_delay_until_broker_accepts(sleeps: list[float]) -> None:
+async def test_source_waits_with_growing_delay_until_broker_accepts(
+    sleeps: list[float],
+    spans: InMemorySpanExporter,
+) -> None:
     broker = AsyncMock()
     broker.publish.side_effect = [REJECTED] * 7 + [None]
 
@@ -37,6 +41,10 @@ async def test_source_waits_with_growing_delay_until_broker_accepts(sleeps: list
     assert broker.publish.await_count == 8
     assert sleeps == [0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 2.0]
     assert broker.publish.await_args.kwargs["correlation_id"] == str(task.id)
+    [submit] = spans.get_finished_spans()
+    assert submit.name == "submit_task"
+    assert [event.attributes["retry_in_seconds"] for event in submit.events] == sleeps
+    assert submit.attributes["task.rejections"] == 7
 
 
 @pytest.mark.usefixtures("restore_logging")
