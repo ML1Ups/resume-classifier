@@ -1,0 +1,36 @@
+sources:
+  docker:
+    type: docker_logs
+    include_labels:
+      - com.docker.compose.project=resume-classifier
+
+transforms:
+  app_logs:
+    type: remap
+    inputs: [docker]
+    source: |
+      service = .label."com.docker.compose.service"
+      container = .container_name
+      parsed, err = parse_json(.message)
+      if err == null && is_object(parsed) {
+        . = parsed
+      } else {
+        . = {"event": .message, "timestamp": .timestamp}
+      }
+      .service = service
+      .container = container
+      .level = downcase(string(.level) ?? "info")
+      .env = get_env_var!("DEPLOYMENT_ENV")
+
+sinks:
+  loki:
+    type: loki
+    inputs: [app_logs]
+    endpoint: http://loki:3100
+    encoding:
+      codec: json
+    labels:
+      service: "{{ service }}"
+      level: "{{ level }}"
+      env: "{{ env }}"
+    out_of_order_action: accept
