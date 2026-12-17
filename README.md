@@ -1,4 +1,4 @@
-# feature/cd — публикация образа в Docker Hub
+# infra/cd — публикация образа в Docker Hub
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #3](../../pull/3).
 
@@ -42,4 +42,4 @@ git push origin vX.Y.Z
 ```
 
 В этой ветке образ собирается только под `linux/amd64`. Сборка под `arm64` добавлена в
-[`feature/multiarch`](../../tree/feature/multiarch).
+[`infra/multiarch`](../../tree/infra/multiarch).
