@@ -1,4 +1,4 @@
-# feature/mlflow-server — MLflow Tracking Server
+# infra/mlflow-server — MLflow Tracking Server
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #18](../../pull/18).
 Вторая из четырёх веток с MLflow.
@@ -54,4 +54,4 @@ docker compose ps
 ```
 
 Интерфейс MLflow — http://127.0.0.1:5050. Пока он пустой: эксперименты появляются в следующей
-ветке, [`feature/ml-training`](../../tree/feature/ml-training).
+ветке, [`model/training`](../../tree/model/training).
