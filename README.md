@@ -1,4 +1,4 @@
-# feature/app — асинхронный веб-сервис
+# service/app — асинхронный веб-сервис
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #1](../../pull/1).
 
@@ -57,5 +57,5 @@ docker run -d --name resume-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=resume -e
 POSTGRES_HOST=localhost POSTGRES_USER=resume POSTGRES_PASSWORD=resume POSTGRES_DB=resume uv run pytest
 ```
 
-В следующей ветке, [`feature/docker-ci`](../../tree/feature/docker-ci), это делается одной
+В следующей ветке, [`infra/docker-ci`](../../tree/infra/docker-ci), это делается одной
 командой `./scripts/test.sh`.
