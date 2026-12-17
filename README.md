@@ -1,4 +1,4 @@
-# feature/ml-data — данные и их подготовка
+# data/preparation — данные и их подготовка
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #17](../../pull/17).
 Первая из четырёх веток с MLflow.
@@ -75,4 +75,4 @@ git status --short data
 `git status` ничего не выводит.
 
 Трекинг-сервер появляется в следующей ветке,
-[`feature/mlflow-server`](../../tree/feature/mlflow-server).
+[`infra/mlflow-server`](../../tree/infra/mlflow-server).
