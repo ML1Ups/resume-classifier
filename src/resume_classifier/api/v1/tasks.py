@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID, uuid4
 
+import structlog
 from aiormq.exceptions import DeliveryError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
@@ -11,6 +12,7 @@ from resume_classifier.model import LoadedModel
 from resume_classifier.schemas import TaskMessage, TaskRequest, TaskResponse
 
 router = APIRouter(tags=["tasks"])
+logger = structlog.get_logger(__name__)
 
 
 @router.post(
@@ -32,6 +34,7 @@ async def create_task(
     task = TaskMessage(
         id=uuid4(), text=payload.text, model=payload.model, created_at=datetime.now(UTC)
     )
+    structlog.contextvars.bind_contextvars(task_id=str(task.id))
     async with request.app.state.db_pool.acquire() as connection, connection.transaction():
         await connection.execute(
             "INSERT INTO tasks (id, text, model, status, created_at) "
@@ -42,8 +45,11 @@ async def create_task(
             task.created_at,
         )
         try:
-            await request.app.state.broker.publish(task, queue=settings.tasks_queue, persist=True)
+            await request.app.state.broker.publish(
+                task, queue=settings.tasks_queue, persist=True, correlation_id=str(task.id)
+            )
         except DeliveryError as exc:
+            logger.warning("task_rejected_queue_full", retry_after=settings.retry_after_seconds)
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Task queue is full",

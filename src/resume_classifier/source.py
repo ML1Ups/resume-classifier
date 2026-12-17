@@ -27,9 +27,10 @@ async def publish_until_accepted(broker: RabbitBroker, task: TaskMessage, queue:
     delay = FIRST_DELAY_SECONDS
     while True:
         try:
-            await broker.publish(task, queue=queue, persist=True)
+            await broker.publish(task, queue=queue, persist=True, correlation_id=str(task.id))
         except DeliveryError:
             rejected += 1
+            logger.warning("broker_rejected", attempt=rejected, retry_in_seconds=delay)
             await asyncio.sleep(delay)
             delay = min(delay * 2, MAX_DELAY_SECONDS)
         else:
@@ -46,7 +47,8 @@ async def run(settings: Settings, data: Path, model: str) -> None:
                 task = TaskMessage(
                     id=uuid4(), text=row["text"], model=model, created_at=datetime.now(UTC)
                 )
-                rejected += await publish_until_accepted(broker, task, settings.tasks_queue)
+                with structlog.contextvars.bound_contextvars(task_id=str(task.id)):
+                    rejected += await publish_until_accepted(broker, task, settings.tasks_queue)
                 published += 1
                 window_published += 1
                 elapsed = time.monotonic() - window_started
