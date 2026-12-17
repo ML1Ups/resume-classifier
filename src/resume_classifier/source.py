@@ -10,7 +10,7 @@ import structlog
 from aiormq.exceptions import DeliveryError
 from faststream.rabbit import RabbitBroker
 from faststream.rabbit.opentelemetry import RabbitTelemetryMiddleware
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 
 from resume_classifier.config import Settings, get_settings
 from resume_classifier.logs import configure_logging
@@ -24,6 +24,10 @@ REPORT_SECONDS = 5.0
 
 logger = structlog.get_logger(__name__)
 tracer = trace.get_tracer(__name__)
+meter = metrics.get_meter(__name__)
+published_tasks = meter.create_counter("source.tasks.published", unit="{task}")
+broker_rejections = meter.create_counter("source.broker.rejections", unit="{rejection}")
+wait_duration = meter.create_counter("source.wait.duration", unit="s")
 
 
 async def publish_until_accepted(broker: RabbitBroker, task: TaskMessage, queue: str) -> int:
@@ -37,10 +41,13 @@ async def publish_until_accepted(broker: RabbitBroker, task: TaskMessage, queue:
                 rejected += 1
                 span.add_event("broker_rejected", {"attempt": rejected, "retry_in_seconds": delay})
                 logger.warning("broker_rejected", attempt=rejected, retry_in_seconds=delay)
+                broker_rejections.add(1)
+                wait_duration.add(delay)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, MAX_DELAY_SECONDS)
             else:
                 span.set_attribute("task.rejections", rejected)
+                published_tasks.add(1)
                 return rejected
 
 
@@ -81,7 +88,7 @@ def main() -> None:
     args = parser.parse_args()
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_json)
-    configure_telemetry()
+    configure_telemetry(settings)
     asyncio.run(run(settings, args.data, args.model))
 
 

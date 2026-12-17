@@ -15,7 +15,7 @@ def test_main_runs_uvicorn_with_settings(monkeypatch: pytest.MonkeyPatch) -> Non
         "run",
         lambda app, **kwargs: calls.append((app, kwargs)),
     )
-    monkeypatch.setattr(entrypoint, "configure_telemetry", lambda: None)
+    monkeypatch.setattr(entrypoint, "configure_telemetry", lambda settings: None)
 
     entrypoint.main()
 
