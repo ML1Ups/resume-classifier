@@ -11,6 +11,7 @@ export POSTGRES_PORT=55432
 export MLFLOW_PORT=15000
 export MLFLOW_DB_PASSWORD=smoke
 export TRAIN_DATA_PATH=/input/resumes_demo.csv
+export GRAFANA_ADMIN_PASSWORD=smoke
 export RABBITMQ_USER=smoke
 export RABBITMQ_PASSWORD=smoke
 export RABBITMQ_PORT=55672
