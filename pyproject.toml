@@ -15,6 +15,7 @@ web = [
     "opentelemetry-exporter-otlp-proto-http>=1.40",
     "opentelemetry-instrumentation-asyncpg>=0.61b0",
     "opentelemetry-instrumentation-fastapi>=0.61b0",
+    "opentelemetry-instrumentation-system-metrics>=0.61b0",
     "opentelemetry-sdk>=1.40",
     "pandas>=2.3.3",
     "pydantic-settings>=2.15.0",
