@@ -31,6 +31,7 @@ x-pipeline-env: &pipeline-env
   OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${DEPLOYMENT_ENV:-dev}
   OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: otel,host
   OTEL_SEMCONV_STABILITY_OPT_IN: http
+  OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-5000}
 
 services:
   app:
