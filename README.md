@@ -36,24 +36,30 @@ MLOps-система классификации резюме соискател�
 ## Ветки
 
 Каждая часть проекта сделана в отдельной ветке и влита в `main` через pull request.
-Подробности — в README соответствующей ветки.
+Подробности — в README соответствующей ветки. Префикс ветки — область проекта: `service/`,
+`infra/`, `data/`, `model/`, `pipeline/`, `experiment/`, `observability/`; README `main` меняется
+только из `docs/`.
 
 | Ветка | Что сделано | PR |
 |---|---|---|
-| [`feature/app`](../../tree/feature/app) | асинхронный веб-сервис со служебными эндпоинтами, тесты | [#1](../../pull/1) |
-| [`feature/docker-ci`](../../tree/feature/docker-ci) | Docker, docker compose с PostgreSQL, pre-commit, CI | [#2](../../pull/2) |
-| [`feature/cd`](../../tree/feature/cd) | CD: публикация версионированного образа в Docker Hub | [#3](../../pull/3) |
-| [`feature/multiarch`](../../tree/feature/multiarch) | сборка образа под amd64 и arm64, релиз 0.1.1 | [#4](../../pull/4) |
-| [`feature/ml-data`](../../tree/feature/ml-data) | подготовка данных, разбиение на train / validation / test, учебный набор | [#17](../../pull/17) |
-| [`feature/mlflow-server`](../../tree/feature/mlflow-server) | MLflow Tracking Server с отдельными Backend Store и Artifact Store | [#18](../../pull/18) |
-| [`feature/ml-training`](../../tree/feature/ml-training) | EDA, эксперименты, метрики, реестр моделей и alias `champion` | [#19](../../pull/19) |
-| [`feature/process`](../../tree/feature/process) | загрузка модели из реестра, `POST /process`, релиз 0.2.0 | [#20](../../pull/20) |
-| [`feature/dataset-versions`](../../tree/feature/dataset-versions) | версии датасета v1 и v2, обучение на версии под своим alias | [#23](../../pull/23) |
-| [`feature/model-aliases`](../../tree/feature/model-aliases) | модели всех alias при старте, выбор модели в запросе, список версий | [#24](../../pull/24) |
-| [`feature/evaluation`](../../tree/feature/evaluation) | метрики модели на test выбранной версии датасета, релиз 0.3.0 | [#26](../../pull/26) |
-| [`feature/task-queue`](../../tree/feature/task-queue) | RabbitMQ, воркер на FastStream, `POST /api/v1/tasks`, DLQ, 503 при перегрузке | [#27](../../pull/27) |
-| [`feature/source`](../../tree/feature/source) | источник задач, который замедляется по сигналу брокера | [#28](../../pull/28) |
-| [`feature/experiment`](../../tree/feature/experiment) | эксперимент с ограничением нагрузки и без, релиз 0.4.0 | [#29](../../pull/29) |
+| [`service/app`](../../tree/service/app) | асинхронный веб-сервис со служебными эндпоинтами, тесты | [#1](../../pull/1) |
+| [`infra/docker-ci`](../../tree/infra/docker-ci) | Docker, docker compose с PostgreSQL, pre-commit, CI | [#2](../../pull/2) |
+| [`infra/cd`](../../tree/infra/cd) | CD: публикация версионированного образа в Docker Hub | [#3](../../pull/3) |
+| [`infra/multiarch`](../../tree/infra/multiarch) | сборка образа под amd64 и arm64, релиз 0.1.1 | [#4](../../pull/4) |
+| [`data/preparation`](../../tree/data/preparation) | подготовка данных, разбиение на train / validation / test, учебный набор | [#17](../../pull/17) |
+| [`infra/mlflow-server`](../../tree/infra/mlflow-server) | MLflow Tracking Server с отдельными Backend Store и Artifact Store | [#18](../../pull/18) |
+| [`model/training`](../../tree/model/training) | EDA, эксперименты, метрики, реестр моделей и alias `champion` | [#19](../../pull/19) |
+| [`model/serving`](../../tree/model/serving) | загрузка модели из реестра, `POST /process`, релиз 0.2.0 | [#20](../../pull/20) |
+| [`data/versions`](../../tree/data/versions) | версии датасета v1 и v2, обучение на версии под своим alias | [#23](../../pull/23) |
+| [`model/aliases`](../../tree/model/aliases) | модели всех alias при старте, выбор модели в запросе, список версий | [#24](../../pull/24) |
+| [`model/evaluation`](../../tree/model/evaluation) | метрики модели на test выбранной версии датасета, релиз 0.3.0 | [#26](../../pull/26) |
+| [`pipeline/task-queue`](../../tree/pipeline/task-queue) | RabbitMQ, воркер на FastStream, `POST /api/v1/tasks`, DLQ, 503 при перегрузке | [#27](../../pull/27) |
+| [`pipeline/source`](../../tree/pipeline/source) | источник задач, который замедляется по сигналу брокера | [#28](../../pull/28) |
+| [`experiment/backpressure`](../../tree/experiment/backpressure) | эксперимент с ограничением нагрузки и без, релиз 0.4.0 | [#29](../../pull/29) |
+| [`observability/logging`](../../tree/observability/logging) | JSON-логи с `task_id`, сбор Vector в Loki | [#31](../../pull/31) |
+| [`observability/tracing`](../../tree/observability/tracing) | трейсы OpenTelemetry через RabbitMQ, Collector и Tempo | [#32](../../pull/32) |
+| [`observability/metrics`](../../tree/observability/metrics) | метрики конвейера в Prometheus | [#33](../../pull/33) |
+| [`observability/grafana`](../../tree/observability/grafana) | дашборд «Конвейер», алерты, связь логов и трейсов, релиз 0.5.0 | [#34](../../pull/34) |
 
 ## Как ведётся разработка
 
@@ -95,11 +101,19 @@ docker compose --profile load up -d source
 Документация API — http://localhost:8000/docs, интерфейс MLflow — http://127.0.0.1:5050,
 веб-интерфейс RabbitMQ — http://127.0.0.1:15672.
 
+Стек наблюдаемости поднимается профилем, обычный `docker compose up` его не запускает:
+
+```bash
+docker compose --profile observability up -d
+```
+
+Grafana — http://127.0.0.1:3000, пользователь `admin`, пароль из `GRAFANA_ADMIN_PASSWORD`.
+
 ## Противодавление
 
 Задачи идут по цепочке «источник или API → очередь RabbitMQ на 100 задач → воркеры → PostgreSQL».
 Как устроен каждый механизм и почему выбран именно он — в README веток
-[`feature/task-queue`](../../tree/feature/task-queue) и [`feature/source`](../../tree/feature/source).
+[`pipeline/task-queue`](../../tree/pipeline/task-queue) и [`pipeline/source`](../../tree/pipeline/source).
 
 - **Брокер → воркер:** `prefetch_count` = 4 = размер пула потоков воркера, inference идёт в пуле и
   не блокирует event loop.
@@ -113,7 +127,7 @@ docker compose --profile load up -d source
 ### Эксперимент
 
 Два прогона по 3 минуты: с ограничениями и без, второй воркер подключается на 90-й секунде.
-Подробности и методика — в [`feature/experiment`](../../tree/feature/experiment).
+Подробности и методика — в [`experiment/backpressure`](../../tree/experiment/backpressure).
 
 ![Эксперимент](docs/experiment/experiment.png)
 
@@ -129,3 +143,27 @@ docker compose --profile load up -d source
 под пропускную способность воркеров, а второй воркер ускоряет и обработку, и источник без
 изменения кода. Без ограничений источник за секунды перекладывает всю работу в брокер: растут
 очередь, память брокера и время ожидания каждой задачи.
+
+## Наблюдаемость
+
+Логи, трейсы и метрики собираются в Grafana. Подробности — в README веток
+[`observability/logging`](../../tree/observability/logging), [`observability/tracing`](../../tree/observability/tracing),
+[`observability/metrics`](../../tree/observability/metrics) и [`observability/grafana`](../../tree/observability/grafana).
+
+```text
+app, worker, source ── stdout JSON ──> Vector ──> Loki ───────┐
+app, worker, source ── OTLP ──> Collector ──> Tempo ──────────┼──> Grafana
+                                Collector <── Prometheus ─────┤
+RabbitMQ :15692 <──────────────────────────── Prometheus ─────┘
+```
+
+- **Логи:** JSON в stdout, у каждой записи обработки задачи есть `task_id`, номер попытки,
+  `trace_id`. В Loki только labels `service`, `level`, `env`.
+- **Трейсы:** одна задача — один трейс от `POST /api/v1/tasks` или источника через RabbitMQ до
+  inference и записи в БД. Контекст идёт в заголовке `traceparent`.
+- **Метрики:** скорость источника и воркеров, время inference и ответа API, глубина очереди, 503,
+  DLQ, память процессов.
+- **Grafana:** дашборд «Конвейер» и алерты (очередь заполнена больше чем на 90 % дольше минуты,
+  сообщения в DLQ). Из лога один клик до трейса, из трейса — до его логов.
+- Стек занимает под нагрузкой около 700 МиБ при лимитах 1,3 ГиБ. Приложение работает и без него:
+  `OTEL_SDK_DISABLED=true` выключает телеметрию, а недоступный Collector не замедляет обработку.
