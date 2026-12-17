@@ -1,4 +1,4 @@
-# feature/model-aliases — все alias модели в приложении
+# model/aliases — все alias модели в приложении
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #24](../../pull/24).
 Вторая из трёх веток с доработками ДЗ 3 после защиты.
