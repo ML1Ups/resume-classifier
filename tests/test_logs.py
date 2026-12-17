@@ -4,9 +4,13 @@ import logging
 import pytest
 import structlog
 from httpx import AsyncClient
+from opentelemetry import trace
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from structlog.testing import capture_logs
 
 from resume_classifier.logs import configure_logging
+
+tracer = trace.get_tracer(__name__)
 
 
 async def test_response_has_generated_request_id(client: AsyncClient) -> None:
@@ -77,3 +81,23 @@ async def test_regular_request_is_logged_at_info(client: AsyncClient) -> None:
 
     [entry] = [log for log in logs if log["event"] == "request_finished"]
     assert entry["log_level"] == "info"
+
+
+@pytest.mark.usefixtures("restore_logging")
+def test_records_inside_span_carry_trace_and_span_ids(
+    capsys: pytest.CaptureFixture[str],
+    spans: InMemorySpanExporter,
+) -> None:
+    configure_logging("INFO", json_logs=True)
+
+    with tracer.start_as_current_span("work") as span:
+        structlog.get_logger("test").info("inside")
+        logging.getLogger("aio_pika").warning("library")
+    structlog.get_logger("test").info("outside")
+
+    inside, library, outside = (json.loads(line) for line in capsys.readouterr().out.splitlines())
+    context = span.get_span_context()
+    assert inside["trace_id"] == trace.format_trace_id(context.trace_id)
+    assert inside["span_id"] == trace.format_span_id(context.span_id)
+    assert library["trace_id"] == inside["trace_id"]
+    assert "trace_id" not in outside

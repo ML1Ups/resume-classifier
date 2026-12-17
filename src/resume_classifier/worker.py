@@ -1,7 +1,9 @@
 import asyncio
+import contextvars
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import asyncpg
@@ -11,6 +13,9 @@ from faststream import AckPolicy, BaseMiddleware, Context, ContextRepo
 from faststream.asgi import AsgiFastStream, make_ping_asgi
 from faststream.exceptions import RejectMessage
 from faststream.rabbit import Channel, RabbitBroker, RabbitMessage
+from faststream.rabbit.opentelemetry import RabbitTelemetryMiddleware
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 from pydantic import ValidationError
 
 from resume_classifier.config import get_settings
@@ -19,8 +24,10 @@ from resume_classifier.logs import configure_logging
 from resume_classifier.model import LoadedModel, load_models, predict_labels
 from resume_classifier.queues import declare_queues, tasks_queue
 from resume_classifier.schemas import TaskMessage
+from resume_classifier.telemetry import configure_telemetry
 
 logger = structlog.get_logger(__name__)
+tracer = trace.get_tracer(__name__)
 
 settings = get_settings()
 executor = ThreadPoolExecutor(max_workers=settings.worker_threads)
@@ -47,18 +54,31 @@ class TaskContextMiddleware(BaseMiddleware):
 broker = RabbitBroker(
     settings.rabbitmq_url.get_secret_value(),
     default_channel=Channel(prefetch_count=settings.worker_prefetch),
-    middlewares=[TaskContextMiddleware],
+    middlewares=[RabbitTelemetryMiddleware(), TaskContextMiddleware],
     logger=logging.getLogger(__name__),
 )
 
 
 def infer(model: LoadedModel, text: str) -> str:
-    time.sleep(settings.inference_seconds)
-    return str(predict_labels(model, [text])[0])
+    with tracer.start_as_current_span(
+        "inference",
+        attributes={"model.alias": model.info.alias, "model.version": model.info.version},
+    ):
+        time.sleep(settings.inference_seconds)
+        return str(predict_labels(model, [text])[0])
+
+
+async def store_result(pool: asyncpg.Pool, task: TaskMessage, category: str, version: str) -> None:
+    with tracer.start_as_current_span("save_result", attributes={"task.category": category}):
+        await save_result(pool, task, category, version)
 
 
 def report_failure(error: Exception, attempt: int) -> None:
+    span = trace.get_current_span()
+    span.record_exception(error)
+    span.set_status(Status(StatusCode.ERROR, repr(error)))
     if attempt > settings.delivery_limit:
+        span.add_event("dead_lettered", {"task.attempt": attempt})
         logger.error("task_dead_lettered", reason="delivery_limit", exc_info=error)
     else:
         logger.error("task_failed", exc_info=error)
@@ -71,14 +91,18 @@ async def handle(
     models: Annotated[dict[str, LoadedModel], Context()],
     pool: Annotated[asyncpg.Pool, Context()],
 ) -> None:
+    attempt = attempt_number(message.raw_message)
+    span = trace.get_current_span()
+    span.set_attribute("task.attempt", attempt)
+    span.set_attribute("task.queue_seconds", (datetime.now(UTC) - task.created_at).total_seconds())
     try:
         model = models[task.model]
         category = await asyncio.get_running_loop().run_in_executor(
-            executor, infer, model, task.text
+            executor, contextvars.copy_context().run, infer, model, task.text
         )
-        await save_result(pool, task, category, model.info.version)
+        await store_result(pool, task, category, model.info.version)
     except Exception as error:
-        report_failure(error, attempt_number(message.raw_message))
+        report_failure(error, attempt)
         raise RejectMessage(requeue=True) from error
     else:
         logger.info("task_processed", category=category, model_version=model.info.version)
@@ -125,6 +149,7 @@ app = AsgiFastStream(
 
 def main() -> None:
     configure_logging(settings.log_level, settings.log_json)
+    configure_telemetry()
     uvicorn.run(
         app,
         host=settings.app_host,
