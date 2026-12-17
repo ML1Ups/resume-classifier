@@ -1,131 +1,77 @@
-# Resume Classifier
+# observability/logging — структурные логи и их сбор
 
-MLOps-система классификации резюме соискателей по профессиональным направлениям.
+Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #31](../../pull/31).
+Первая из четырёх веток ДЗ 5.
 
-## Задача
+## Что сделано
 
-Автоматически определять профессиональное направление кандидата по его резюме: опыту работы,
-образованию, навыкам и другим характеристикам.
+- API, воркер и источник пишут в stdout JSON, одна строка — одна запись. Формат задан в одном
+  месте, в `logs.py`: structlog для своих записей и `ProcessorFormatter` для логов библиотек
+  (uvicorn, FastStream, aio-pika, MLflow), поэтому они выходят тем же JSON.
+- Уровень задаёт `LOG_LEVEL`, общие поля у всех записей: `timestamp` (ISO, UTC), `level`, `logger`,
+  `event`. Агент сбора добавляет `service`, `container` и `env`.
+- `task_id` проходит через RabbitMQ в `correlation_id`. API и источник публикуют задачу с
+  `correlation_id = id задачи`, а middleware воркера при получении сообщения кладёт `task_id` и номер
+  попытки `attempt` (из заголовка `x-delivery-count`) в contextvars. Поэтому их несёт каждая
+  запись обработчика, включая собственные записи FastStream `Received` и `Processed`.
+- Проверки здоровья (`/healthz`, `/api/v1/health`) пишутся на уровне DEBUG: при `LOG_LEVEL=INFO` их
+  не видно, остальные запросы — на INFO.
+- Логи собирает Vector, хранит Loki. Оба стоят в `observability/compose.yaml` с профилями `logs` и
+  `observability`: обычный `docker compose up` их не запускает, приложение от них не зависит.
 
-## Данные
+## Ключевые события
 
-28 935 резюме и около 48 исходных признаков:
+| Событие | Сервис | Уровень | Поля |
+|---|---|---|---|
+| `model_loaded` | API, воркер | INFO | `alias`, `version`, `run_id` |
+| `worker_started` | воркер | INFO | `threads`, `prefetch`, `inference_seconds`, `model_aliases` |
+| `task_processed` | воркер | INFO | `task_id`, `attempt`, `category`, `model_version` |
+| `task_failed` | воркер | ERROR | `task_id`, `attempt`, stacktrace |
+| `task_dead_lettered` | воркер | ERROR | `task_id`, `attempt`, `reason`: `delivery_limit` или `invalid_message`, stacktrace |
+| `task_rejected_queue_full` | API | WARNING | `task_id`, `retry_after` — ответ 503 |
+| `broker_rejected` | источник | WARNING | `task_id`, `attempt`, `retry_in_seconds` — брокер отказал, источник ждёт |
+| `source_progress` | источник | INFO | `published`, `rejected`, `rate` — раз в 5 с |
+| `worker_stopping` / `worker_stopped` | воркер | INFO | `graceful_timeout_seconds` — начало и конец graceful shutdown |
 
-- **табличные и категориальные** — возраст, пол, опыт работы, уровень образования, зарплатные
-  ожидания, желаемый график, готовность к переезду и командировкам, знание языков, наличие
-  водительских прав и другие;
-- **вложенные** — опыт работы (должности, компании, продолжительность, обязанности, достижения)
-  и образование (учебные заведения, специальности, квалификации);
-- **текстовые** — желаемая должность, описания обязанностей и достижений, профессиональные и
-  гибкие навыки.
+В логи не попадают пароли и строки подключения (они хранятся как `SecretStr`), а также тексты
+резюме: только идентификаторы, категории и версии моделей.
 
-Датасет содержит персональные данные и в репозитории не хранится. Откуда его взять и как он
-готовится к обучению — в [`data/README.md`](data/README.md). В git лежит только учебный набор.
+## Сбор и хранение
 
-## План
+1. Vector читает логи контейнеров через Docker API: `docker.sock` смонтирован только на чтение, и
+   берутся только контейнеры с label `com.docker.compose.project=resume-classifier`, то есть этого
+   проекта.
+2. JSON-строку Vector разбирает в поля, строку не в JSON (PostgreSQL, RabbitMQ, MLflow) кладёт в
+   `event` целиком.
+3. В Loki уходят три label: `service`, `level`, `env`. `task_id`, `trace_id` и остальное остаются
+   полями записи, их ищут фильтром `{service="worker"} | json | task_id="..."`.
 
-Проект строится как полный ML-пайплайн:
+Label в Loki определяет поток: на каждое уникальное сочетание label заводится свой поток со своим
+индексом и чанками. С `task_id` в label каждая задача стала бы отдельным потоком из 2–3 строк:
+10 000 задач — 10 000 крошечных потоков, индекс растёт быстрее данных, а Loki упирается в лимит
+потоков. Сейчас потоков не больше «сервисы × уровни × окружения» — несколько десятков.
 
-- подготовка и валидация данных;
-- обучение и сравнение моделей;
-- версионирование данных и моделей;
-- автоматизация обучения и тестирования;
-- развёртывание модели в виде API;
-- мониторинг качества модели и состояния сервиса.
+Loki работает одним процессом с хранением на диске, логи живут 3 дня (`retention_period: 72h`,
+удаляет compactor), контейнер ограничен 256 МБ.
 
-## Ветки
+## Почему такой стек
 
-Каждая часть проекта сделана в отдельной ветке и влита в `main` через pull request.
-Подробности — в README соответствующей ветки.
+| Вариант | Почему не он |
+|---|---|
+| Promtail | объявлен устаревшим, Grafana развивает вместо него Alloy |
+| Grafana Alloy | универсальный агент для логов, метрик и трейсов; одному docker-хосту его возможности не нужны |
+| Elasticsearch / OpenSearch + Logstash | полнотекстовый индекс по всем полям; одной JVM нужно больше всего бюджета стенда в 1,5 ГБ |
+| Логи в файлы и `grep` | нет поиска по нескольким сервисам сразу и нет связи с трейсами |
 
-| Ветка | Что сделано | PR |
-|---|---|---|
-| [`feature/app`](../../tree/feature/app) | асинхронный веб-сервис со служебными эндпоинтами, тесты | [#1](../../pull/1) |
-| [`feature/docker-ci`](../../tree/feature/docker-ci) | Docker, docker compose с PostgreSQL, pre-commit, CI | [#2](../../pull/2) |
-| [`feature/cd`](../../tree/feature/cd) | CD: публикация версионированного образа в Docker Hub | [#3](../../pull/3) |
-| [`feature/multiarch`](../../tree/feature/multiarch) | сборка образа под amd64 и arm64, релиз 0.1.1 | [#4](../../pull/4) |
-| [`feature/ml-data`](../../tree/feature/ml-data) | подготовка данных, разбиение на train / validation / test, учебный набор | [#17](../../pull/17) |
-| [`feature/mlflow-server`](../../tree/feature/mlflow-server) | MLflow Tracking Server с отдельными Backend Store и Artifact Store | [#18](../../pull/18) |
-| [`feature/ml-training`](../../tree/feature/ml-training) | EDA, эксперименты, метрики, реестр моделей и alias `champion` | [#19](../../pull/19) |
-| [`feature/process`](../../tree/feature/process) | загрузка модели из реестра, `POST /process`, релиз 0.2.0 | [#20](../../pull/20) |
-| [`feature/dataset-versions`](../../tree/feature/dataset-versions) | версии датасета v1 и v2, обучение на версии под своим alias | [#23](../../pull/23) |
-| [`feature/model-aliases`](../../tree/feature/model-aliases) | модели всех alias при старте, выбор модели в запросе, список версий | [#24](../../pull/24) |
-| [`feature/evaluation`](../../tree/feature/evaluation) | метрики модели на test выбранной версии датасета, релиз 0.3.0 | [#26](../../pull/26) |
-| [`feature/task-queue`](../../tree/feature/task-queue) | RabbitMQ, воркер на FastStream, `POST /api/v1/tasks`, DLQ, 503 при перегрузке | [#27](../../pull/27) |
-| [`feature/source`](../../tree/feature/source) | источник задач, который замедляется по сигналу брокера | [#28](../../pull/28) |
-| [`feature/experiment`](../../tree/feature/experiment) | эксперимент с ограничением нагрузки и без, релиз 0.4.0 | [#29](../../pull/29) |
+Vector — один бинарник, на стенде занимает около 45 МБ памяти, читает Docker API с фильтром по label и разбирает JSON
+своим языком VRL. Loki индексирует только label, а не текст, поэтому укладывается в 256 МБ.
 
-## Как ведётся разработка
-
-- `main` — актуальный код; изменения попадают в него через pull request. Исключение — коммит
-  `cf81246` с workflow автозакрытия PR: он должен был оказаться в `main` раньше PR, которые
-  проверяет, поэтому залит напрямую.
-- Push в ветку и pull request запускают CI: линтер, тесты, smoke-тест.
-- Merge в `main` и тег версии `vX.Y.Z` запускают CD: образ публикуется в Docker Hub —
-  [`asebaie/resume-classifier`](https://hub.docker.com/r/asebaie/resume-classifier).
-- Версия проекта хранится в `pyproject.toml`, релиз — git-тег с той же версией.
-- README в `main` меняется только из веток `docs/...`: у остальных веток свой README, и CI не
-  даст случайно перенести его в `main`.
-
-## Быстрый старт
-
-```bash
-cp .env.example .env
-TRAIN_DATA_PATH=/input/resumes_demo.csv docker compose up -d --build
-```
-
-Команда поднимает API, воркер, RabbitMQ, PostgreSQL и MLflow, обучает модели на учебном наборе
-и загружает их в воркер. Для обучения на настоящих данных файл нужно положить в
-`data/cv_target.csv` и запустить `docker compose up -d --build` без `TRAIN_DATA_PATH`.
-
-Классификация резюме идёт через очередь:
+## Как проверить
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/tasks -H 'Content-Type: application/json' -d '{"text": "Python, FastAPI, PostgreSQL"}'
-curl http://localhost:8000/api/v1/tasks/<id>
+docker compose --profile logs up -d
+docker compose logs worker | head
 ```
 
-Нагрузочный сценарий — пакетный скоринг файла (нужен `data/evaluation/full.csv`, см.
-[`data/README.md`](data/README.md)):
-
-```bash
-docker compose --profile load up -d source
-```
-
-Документация API — http://localhost:8000/docs, интерфейс MLflow — http://127.0.0.1:5050,
-веб-интерфейс RabbitMQ — http://127.0.0.1:15672.
-
-## Противодавление
-
-Задачи идут по цепочке «источник или API → очередь RabbitMQ на 100 задач → воркеры → PostgreSQL».
-Как устроен каждый механизм и почему выбран именно он — в README веток
-[`feature/task-queue`](../../tree/feature/task-queue) и [`feature/source`](../../tree/feature/source).
-
-- **Брокер → воркер:** `prefetch_count` = 4 = размер пула потоков воркера, inference идёт в пуле и
-  не блокирует event loop.
-- **Воркер → источник:** очередь ограничена, при заполнении брокер отклоняет публикацию
-  (publisher confirms + `x-overflow: reject-publish`), источник ждёт с растущей паузой и повторяет.
-- **Граница системы:** клиента API замедлить нельзя, поэтому при полной очереди он сразу получает
-  `503` и `Retry-After` — это сброс нагрузки, а не противодавление.
-- **Надёжность:** ack после записи результата, 3 повтора с паузой, затем `tasks.dlq`;
-  идемпотентность по первичному ключу задачи; graceful shutdown по SIGTERM.
-
-### Эксперимент
-
-Два прогона по 3 минуты: с ограничениями и без, второй воркер подключается на 90-й секунде.
-Подробности и методика — в [`feature/experiment`](../../tree/feature/experiment).
-
-![Эксперимент](docs/experiment/experiment.png)
-
-| Показатель | С ограничениями: 1 → 2 воркера | Без ограничений: 1 → 2 воркера |
-|---|---|---|
-| Глубина очереди | 77–101 при лимите 100 | до 25 200 |
-| Скорость источника | ≈ 8 → ≈ 16 задач/с | ≈ 1650 задач/с |
-| Пропускная способность | 8 → 16 задач/с | 8 → 16 задач/с |
-| Время выполнения задачи | ≈ 12,5 → ≈ 6,3 с | растёт без предела, 175 с к концу |
-| Память RabbitMQ | ≈ 100 МБ | ≈ 165 МБ и растёт с очередью |
-
-**Выводы.** С ограничениями очередь не выходит за лимит, скорость источника сама подстраивается
-под пропускную способность воркеров, а второй воркер ускоряет и обработку, и источник без
-изменения кода. Без ограничений источник за секунды перекладывает всю работу в брокер: растут
-очередь, память брокера и время ожидания каждой задачи.
+В Loki (через Grafana из ветки [`observability/grafana`](../../tree/observability/grafana) или запросом к API)
+записи воркера видны по `{service="worker"}`, у каждой есть `task_id` и `attempt`.
