@@ -4,6 +4,7 @@ import time
 from uuid import uuid4
 
 import structlog
+from opentelemetry import trace
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
@@ -13,9 +14,20 @@ logger = structlog.get_logger(__name__)
 HEALTH_PATHS = frozenset({"/healthz", "/api/v1/health"})
 
 
+def add_trace_context(
+    _: structlog.typing.WrappedLogger, __: str, event_dict: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    span_context = trace.get_current_span().get_span_context()
+    if span_context.is_valid:
+        event_dict["trace_id"] = trace.format_trace_id(span_context.trace_id)
+        event_dict["span_id"] = trace.format_span_id(span_context.span_id)
+    return event_dict
+
+
 def configure_logging(level: str, json_logs: bool) -> None:
     shared_processors: list[structlog.typing.Processor] = [
         structlog.contextvars.merge_contextvars,
+        add_trace_context,
         structlog.stdlib.add_logger_name,
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
