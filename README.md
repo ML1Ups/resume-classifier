@@ -1,4 +1,4 @@
-# feature/docker-ci — Docker, pre-commit и CI
+# infra/docker-ci — Docker, pre-commit и CI
 
 Часть проекта [Resume Classifier](../../tree/main). Влита в `main` через [PR #2](../../pull/2).
 
