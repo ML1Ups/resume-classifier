@@ -55,10 +55,56 @@ services:
           memory: 256M
     logging: *default-logging
 
+  tempo:
+    build:
+      context: .
+      dockerfile: healthcheck.Dockerfile
+      args:
+        IMAGE: grafana/tempo:2.10.11
+    image: resume-classifier-tempo:local
+    profiles: [traces, observability]
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    environment:
+      GOMEMLIMIT: 200MiB
+    volumes:
+      - ./tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3200/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging: *default-logging
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: [traces, observability]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      GOMEMLIMIT: 150MiB
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+    logging: *default-logging
 
 
 volumes:
   loki-data:
+  tempo-data:
 
 networks:
   backend:

@@ -23,6 +23,14 @@ x-pipeline-env: &pipeline-env
   WORKER_THREADS: ${WORKER_THREADS:-4}
   WORKER_PREFETCH: ${WORKER_PREFETCH:-4}
   INFERENCE_SECONDS: ${INFERENCE_SECONDS:-0.5}
+  OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+  OTEL_EXPORTER_OTLP_TIMEOUT: ${OTEL_EXPORTER_OTLP_TIMEOUT:-2}
+  OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_always_on}
+  OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${DEPLOYMENT_ENV:-dev}
+  OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: otel,host
+  OTEL_SEMCONV_STABILITY_OPT_IN: http
 
 services:
   app:
@@ -30,6 +38,7 @@ services:
     image: resume-classifier:local
     environment:
       <<: *pipeline-env
+      OTEL_SERVICE_NAME: app
       EVALUATION_DATA_DIR: /input/evaluation
     volumes:
       - ./data/evaluation:/input/evaluation:ro
@@ -54,7 +63,9 @@ services:
     build: .
     image: resume-classifier:local
     command: ["python", "-m", "resume_classifier.worker"]
-    environment: *pipeline-env
+    environment:
+      <<: *pipeline-env
+      OTEL_SERVICE_NAME: worker
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 5s
@@ -84,7 +95,9 @@ services:
     image: resume-classifier:local
     profiles: ["load"]
     command: ["python", "-m", "resume_classifier.source", "--data", "${SOURCE_DATA_PATH:-/input/evaluation/full.csv}"]
-    environment: *pipeline-env
+    environment:
+      <<: *pipeline-env
+      OTEL_SERVICE_NAME: source
     volumes:
       - ./data:/input:ro
     healthcheck:
