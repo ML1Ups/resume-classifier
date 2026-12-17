@@ -10,7 +10,7 @@ from resume_classifier.telemetry import configure_telemetry
 def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_json)
-    configure_telemetry()
+    configure_telemetry(settings)
     app = create_app(settings)
     FastAPIInstrumentor.instrument_app(
         app, excluded_urls=",".join(path.lstrip("/") for path in HEALTH_PATHS)
