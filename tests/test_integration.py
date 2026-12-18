@@ -10,11 +10,12 @@ import pytest
 from aiormq.exceptions import DeliveryError
 from faststream import AckPolicy
 from faststream.exceptions import RejectMessage
-from faststream.rabbit import RabbitBroker
+from faststream.rabbit import RabbitBroker, RabbitQueue
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from testcontainers.community.rabbitmq import RabbitMqContainer
 
+from resume_classifier.agent.actions import RabbitDeadLetters, RequeueResult
 from resume_classifier.config import Settings
 from resume_classifier.main import create_app
 from resume_classifier.queues import DEAD_LETTER_QUEUE, declare_queues, tasks_queue
@@ -130,3 +131,50 @@ async def test_failing_and_invalid_messages_end_up_in_dead_letter_queue(
     assert len(deliveries) == bounded.delivery_limit + 1
     assert retry_gaps(delivered_at) == [0.5, 1.0, 1.5]
     assert reasons == ["delivery_limit", "rejected"]
+
+
+async def test_requeue_moves_dead_letters_until_queue_is_full(bounded: Settings) -> None:
+    dead_letter_queue = f"dlq-{uuid4().hex[:8]}"
+    async with RabbitBroker(bounded.rabbitmq_url.get_secret_value(), logger=None) as broker:
+        await declare_queues(broker, bounded)
+        dead_letters = await broker.declare_queue(RabbitQueue(dead_letter_queue, durable=True))
+        for _ in range(5):
+            await broker.publish(
+                new_task(),
+                queue=dead_letter_queue,
+                headers={"x-delivery-count": 3, "traceparent": "00-trace-span-01"},
+            )
+
+        result = await RabbitDeadLetters(
+            bounded.rabbitmq_url.get_secret_value(), dead_letter_queue, bounded.tasks_queue
+        ).requeue(limit=10)
+
+        tasks = await broker.declare_queue(tasks_queue(bounded))
+        requeued = await tasks.get(no_ack=True)
+        left = await dead_letters.declare()
+
+    assert result.queue_full
+    assert bounded.queue_max_length <= result.requeued <= bounded.queue_max_length + 1
+    assert left.message_count == 5 - result.requeued
+    assert TaskMessage.model_validate_json(requeued.body)
+    assert requeued.headers == {"traceparent": "00-trace-span-01"}
+
+
+async def test_requeue_moves_at_most_limit_and_stops_when_dead_letters_run_out(
+    bounded: Settings,
+) -> None:
+    dead_letter_queue = f"dlq-{uuid4().hex[:8]}"
+    async with RabbitBroker(bounded.rabbitmq_url.get_secret_value(), logger=None) as broker:
+        await declare_queues(broker, bounded)
+        await broker.declare_queue(RabbitQueue(dead_letter_queue, durable=True))
+        for _ in range(2):
+            await broker.publish(new_task(), queue=dead_letter_queue)
+        dead_letters = RabbitDeadLetters(
+            bounded.rabbitmq_url.get_secret_value(), dead_letter_queue, bounded.tasks_queue
+        )
+
+        first = await dead_letters.requeue(limit=1)
+        second = await dead_letters.requeue(limit=3)
+
+    assert first == RequeueResult(requeued=1, queue_full=False)
+    assert second == RequeueResult(requeued=1, queue_full=False)
