@@ -116,6 +116,36 @@ services:
           memory: 256M
     logging: *default-logging
 
+  agent:
+    build: .
+    image: resume-classifier:local
+    profiles: ["agent"]
+    command: ["python", "-m", "resume_classifier.agent"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://ftii.llm.actcognitive.org/v1}
+      LLM_MODEL: ${LLM_MODEL:-bonsai2-27b}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      API_URL: http://app:8000
+      LOKI_URL: http://loki:3100
+      PROMETHEUS_URL: http://prometheus:9090
+      TEMPO_URL: http://tempo:3200
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672/
+    ports:
+      - "127.0.0.1:${AGENT_PORT:-8001}:8000"
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *default-logging
+
   rabbitmq:
     image: rabbitmq:4.3-management-alpine
     environment:
