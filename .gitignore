@@ -25,3 +25,10 @@ models/
 mlruns/
 mlartifacts/
 *.db
+
+graphrag/data/
+graphrag/artifacts/*
+!graphrag/artifacts/llm_extractions.jsonl.gz
+!graphrag/artifacts/graph_*_stats.json
+!graphrag/artifacts/results_test.json
+!graphrag/artifacts/pareto_test.png
