@@ -38,7 +38,7 @@ def index_graph(kind: str) -> dict[str, object]:
     graph = build_graph(articles, extractions)
     save_graph(graph, ARTIFACTS_DIR / f"graph_{kind}.json.gz")
     stats = graph_stats(graph, extractions)
-    (ARTIFACTS_DIR / f"graph_{kind}_stats.json").write_text(json.dumps(stats, indent=2))
+    (ARTIFACTS_DIR / f"graph_{kind}_stats.json").write_text(json.dumps(stats, indent=2) + "\n")
     return stats
 
 

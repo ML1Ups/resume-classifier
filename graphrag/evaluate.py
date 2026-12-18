@@ -230,7 +230,7 @@ def main() -> None:
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     split = parser.parse_args().split
     results = asyncio.run(run(split))
-    (ARTIFACTS_DIR / f"results_{split}.json").write_text(json.dumps(results, indent=2))
+    (ARTIFACTS_DIR / f"results_{split}.json").write_text(json.dumps(results, indent=2) + "\n")
     plot_pareto(results, str(ARTIFACTS_DIR / f"pareto_{split}.png"))
     for name, result in results.items():
         at = result["by_k"][REPORTED_K]
