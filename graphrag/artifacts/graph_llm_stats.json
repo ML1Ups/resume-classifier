@@ -1,0 +1,17 @@
+{
+  "nodes": {
+    "article": 609,
+    "source": 44,
+    "date": 61,
+    "entity": 9813
+  },
+  "edges": {
+    "published_by": 609,
+    "published_on": 609,
+    "mentions": 14021,
+    "related": 7717
+  },
+  "entity_names_before_merge": 9814,
+  "indexing_prompt_tokens": 1529770,
+  "indexing_completion_tokens": 223023
+}
